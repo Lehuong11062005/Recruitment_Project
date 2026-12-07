@@ -7,18 +7,22 @@ Run from services/core-service with its environment configured:
 import argparse
 import asyncio
 import json
+import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, Optional, Tuple
 
+import httpx
 from pymongo.errors import DuplicateKeyError
 
+from app.core.config import settings
 from app.core.database import init_db
 from app.core.security import hash_password
 from app.core.storage import CV_DIR, UPLOAD_URL_PREFIX
 from app.models.application import AIAnalysis, Application, StatusHistory
+from app.models.chat import Conversation, Message
 from app.models.company import Company
 from app.models.job import JobPosting
 from app.models.skill import SkillsTaxonomy
@@ -56,6 +60,13 @@ COMPANIES = (
     },
 )
 
+PENDING_COMPANY = {
+    "name": "[DEV] Pending Startup Tech",
+    "industry": "FinTech & SaaS",
+    "address": "Da Nang",
+    "description": "Doanh nghiệp mới đăng ký đang chờ quản trị viên phê duyệt (demo UC-A2).",
+}
+
 SAMPLE_JOBS = (
     ("Backend Python Developer", 0, "Backend", ["Python", "FastAPI", "MongoDB", "Docker", "Git"], "MID", 1, 15000000, 25000000, "Ho Chi Minh City"),
     ("Frontend React Developer", 0, "Frontend", ["JavaScript", "React", "HTML", "CSS", "Git"], "JUNIOR", 0, 12000000, 20000000, "Ho Chi Minh City"),
@@ -80,8 +91,10 @@ def load_taxonomy() -> list[dict[str, Any]]:
 
 async def seed_skills(items: list[dict[str, Any]]) -> dict[str, Any]:
     result = {}
+    canonical_names: set[str] = set()
     for item in items:
         name = item["skill"].strip()
+        canonical_names.add(name)
         category = item.get("group")
         aliases = [alias.strip() for alias in item.get("aliases", []) if isinstance(alias, str) and alias.strip()]
         skill = await SkillsTaxonomy.find_one(SkillsTaxonomy.name == name)
@@ -101,16 +114,49 @@ async def seed_skills(items: list[dict[str, Any]]) -> dict[str, Any]:
         else:
             await skill.insert()
         result[name] = skill
+
+    # Đồng bộ đúng 135 kỹ năng chuẩn: xóa các bản ghi dư thừa từ script cũ nếu có
+    extra_skills = await SkillsTaxonomy.find(
+        {"name": {"$nin": sorted(canonical_names)}}
+    ).to_list()
+    for extra in extra_skills:
+        await extra.delete()
+    if extra_skills:
+        print(f"Removed {len(extra_skills)} non-canonical skills from skills_taxonomy.")
     return result
 
 
-async def seed_company(data: dict[str, str]) -> Company:
+async def fetch_embedding(text: str) -> Tuple[Optional[list[float]], Optional[str]]:
+    """Gọi AI Service /api/v1/ai/embed để sinh vector nhúng (trả None nếu AI Service chưa chạy)."""
+    if not text.strip():
+        return None, None
+    url = settings.AI_URL.rstrip("/") + "/api/v1/ai/embed"
+    try:
+        async with httpx.AsyncClient(timeout=settings.AI_TIMEOUT_SECONDS) as client:
+            resp = await client.post(url, json={"text": text})
+            resp.raise_for_status()
+            data = resp.json()
+            embedding = data.get("embedding")
+            model_version = data.get("model_version")
+            if (
+                isinstance(embedding, list)
+                and embedding
+                and all(isinstance(v, (int, float)) and math.isfinite(v) for v in embedding)
+            ):
+                return [float(v) for v in embedding], model_version
+    except (httpx.HTTPError, ValueError) as exc:
+        print(f"[seed_dev] Bỏ qua embedding (AI Service chưa sẵn sàng tại {url}): {exc}")
+    return None, None
+
+
+async def seed_company(data: dict[str, str], verification_status: str = "VERIFIED") -> Company:
     company = await Company.find_one(Company.name == data["name"])
     if company is None:
         company = Company(name=data["name"])
     for key, value in data.items():
         setattr(company, key, value)
-    company.verification_status = "VERIFIED"
+    company.verification_status = verification_status
+    company.deleted_at = None
     if company.id:
         await company.save()
     else:
@@ -176,6 +222,12 @@ async def seed_job(
     job.location = location
     job.status = "OPEN"
     job.deleted_at = None
+    if not job.job_embedding_vector:
+        embed_text = f"{job.title}\n{job.description}\nSkills: {', '.join(required_names)}"
+        vector, model_version = await fetch_embedding(embed_text)
+        if vector is not None:
+            job.job_embedding_vector = vector
+            job.embedding_model = model_version or "paraphrase-multilingual-MiniLM-L12-v2"
     if job.id:
         await job.save()
     else:
@@ -255,10 +307,102 @@ async def seed_ranked_applications(jobs: list[JobPosting], taxonomy: dict[str, A
         print(f"Ranking demo: {job.title} ({job.id}) — {count} applications")
 
 
+async def seed_demo_candidate_profile(candidate: User, taxonomy: dict[str, Any]) -> User:
+    skill_names = ["Python", "FastAPI", "React", "MongoDB", "Git"]
+    skill_ids = [taxonomy[name].id for name in skill_names if name in taxonomy]
+    summary = (
+        "Lập trình viên Backend/Fullstack với 2 năm kinh nghiệm xây dựng RESTful API "
+        "bằng Python, FastAPI, MongoDB và giao diện ReactJS."
+    )
+    experience = [
+        {
+            "company": "TechViet Software",
+            "position": "Backend Python Developer",
+            "years": 2,
+            "description": "Thiết kế API FastAPI, tối ưu truy vấn MongoDB, tích hợp hệ thống microservices.",
+        }
+    ]
+    education = [
+        {
+            "school": "Đại học Công nghệ Thông tin",
+            "major": "Kỹ thuật Phần mềm",
+            "graduation_year": 2024,
+        }
+    ]
+    existing_embedding = candidate.profile.candidate_embedding if candidate.profile else None
+    candidate.phone = candidate.phone or "0901234567"
+    candidate.profile = CandidateProfile(
+        summary=summary,
+        skills=skill_ids,
+        experience=experience,
+        education=education,
+        location="Ho Chi Minh City",
+        phone="0901234567",
+        cv_url=candidate.profile.cv_url if candidate.profile else None,
+        candidate_embedding=existing_embedding,
+    )
+    cv_filename = "seed-candidate-cv.pdf"
+    cv_path = CV_DIR / str(candidate.id) / cv_filename
+    cv_url = f"{UPLOAD_URL_PREFIX}/cvs/{candidate.id}/{cv_filename}"
+    if not cv_path.exists() or not candidate.profile.cv_url:
+        await asyncio.to_thread(write_sample_pdf, cv_path, candidate, skill_names)
+        candidate.profile.cv_url = cv_url
+
+    if not candidate.profile.candidate_embedding:
+        embed_text = (
+            f"{candidate.full_name}\n{summary}\n"
+            f"Kỹ năng: {', '.join(skill_names)}\n"
+            f"Kinh nghiệm: Backend Python Developer tại TechViet Software (2 năm)"
+        )
+        vector, _ = await fetch_embedding(embed_text)
+        if vector is not None:
+            candidate.profile.candidate_embedding = vector
+
+    await candidate.save()
+    return candidate
+
+
+async def seed_demo_chat(job: JobPosting, recruiter: User, candidate: User) -> None:
+    conv = await Conversation.find_one(
+        Conversation.job_id == job.id,
+        Conversation.candidate_id == candidate.id,
+    )
+    if conv is None:
+        conv = Conversation(
+            job_id=job.id,
+            candidate_id=candidate.id,
+            recruiter_id=recruiter.id,
+        )
+        await conv.insert()
+
+    existing_count = await Message.find(Message.conversation_id == conv.id).count()
+    if existing_count == 0:
+        m1 = Message(
+            conversation_id=conv.id,
+            sender_id=recruiter.id,
+            sender_role="RECRUITER",
+            message_type="TEXT",
+            content="Chào bạn, hồ sơ Python/FastAPI của bạn rất phù hợp với vị trí Backend Python Developer bên mình.",
+            is_read=True,
+        )
+        m2 = Message(
+            conversation_id=conv.id,
+            sender_id=candidate.id,
+            sender_role="CANDIDATE",
+            message_type="TEXT",
+            content="Em cảm ơn anh/chị đã quan tâm ạ. Em rất mong được trao đổi thêm về vị trí này.",
+            is_read=False,
+        )
+        await m1.insert()
+        await m2.insert()
+        await conv.set({"last_message": m2.content, "updated_at": m2.created_at})
+
+
 async def main(with_ranking: bool = False) -> None:
     await init_db()
     taxonomy = await seed_skills(load_taxonomy())
-    companies = [await seed_company(data) for data in COMPANIES]
+    companies = [await seed_company(data, verification_status="VERIFIED") for data in COMPANIES]
+    pending_company = await seed_company(PENDING_COMPANY, verification_status="PENDING")
     admin = await seed_user(
         ADMIN_EMAIL,
         "Development Admin",
@@ -286,7 +430,7 @@ async def main(with_ranking: bool = False) -> None:
         company_id=companies[1].id,
         profile=None,
     )
-    await seed_user(
+    candidate = await seed_user(
         CANDIDATE_EMAIL,
         "Development Candidate",
         CANDIDATE_PASSWORD,
@@ -295,6 +439,7 @@ async def main(with_ranking: bool = False) -> None:
         company_id=None,
         profile=None,
     )
+    candidate = await seed_demo_candidate_profile(candidate, taxonomy)
 
     jobs = []
     for title, company_index, area, skill_names, level, experience, salary_min, salary_max, location in SAMPLE_JOBS:
@@ -318,9 +463,11 @@ async def main(with_ranking: bool = False) -> None:
             )
         )
 
+    await seed_demo_chat(jobs[0], recruiter, candidate)
+
     print(
         f"Dev seed complete: {await SkillsTaxonomy.count()} skills, "
-        f"{len(companies)} companies, {len(jobs)} jobs."
+        f"{len(companies) + 1} companies (1 PENDING: {pending_company.name}), {len(jobs)} jobs."
     )
     print(f"Admin: {admin.email}; Recruiters: {recruiter.email}, {recruiter_two.email}; Candidate: {CANDIDATE_EMAIL}")
     print(f"Sample job IDs: {', '.join(str(job.id) for job in jobs)}")

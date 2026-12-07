@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
+import { API_URL } from '../../config/env';
 import { useAuth } from '../../hooks/useAuth';
 import api from '../../services/api';
+
+const resolveMediaUrl = (url = '') => {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${API_URL.replace(/\/$/, '')}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+};
 
 const emptyCompany = {
   name: '',
@@ -20,8 +28,10 @@ export default function CompanyProfile() {
   const [company, setCompany] = useState(null);
   const [form, setForm] = useState(emptyCompany);
   const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const logoInputRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +65,35 @@ export default function CompanyProfile() {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const handleLogoFileChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setUploadingLogo(true);
+    setError('');
+    setNotice('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post('/api/v1/companies/logo', formData);
+      const uploadedUrl = res?.logo_url || '';
+      if (!uploadedUrl) {
+        throw new Error('Không nhận được đường dẫn logo từ máy chủ.');
+      }
+      setForm((current) => ({ ...current, logo_url: uploadedUrl }));
+      setNotice(
+        res?.storage === 'cloudinary'
+          ? 'Đã tải logo lên Cloudinary. Nhấn “Lưu thay đổi” để cập nhật hồ sơ.'
+          : 'Đã tải logo lên máy chủ cục bộ (fallback). Nhấn “Lưu thay đổi” để cập nhật hồ sơ.'
+      );
+    } catch (requestError) {
+      setError(requestError?.message || 'Không thể tải logo lên.');
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   const handleSubmit = async (event) => {
@@ -156,10 +195,73 @@ export default function CompanyProfile() {
                   <span>Địa chỉ</span>
                   <input className="input" name="address" value={form.address} onChange={handleChange} placeholder="Quận/Huyện, Tỉnh/Thành phố" />
                 </label>
-                <label className="form-field">
-                  <span>Logo công ty (URL)</span>
-                  <input className="input" name="logo_url" type="url" value={form.logo_url} onChange={handleChange} placeholder="https://congty.vn/logo.png" />
-                </label>
+                <div className="form-field">
+                  <span>Logo công ty</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                    <div
+                      style={{
+                        width: '64px',
+                        height: '64px',
+                        borderRadius: '12px',
+                        border: '1px solid var(--border, #dce5f0)',
+                        background: '#f8fafc',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {form.logo_url ? (
+                        <img
+                          src={resolveMediaUrl(form.logo_url)}
+                          alt="Logo doanh nghiệp"
+                          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        />
+                      ) : (
+                        <Icon name="building" size={24} />
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <input
+                          ref={logoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={handleLogoFileChange}
+                          style={{ display: 'none' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={uploadingLogo}
+                          onClick={() => logoInputRef.current?.click()}
+                        >
+                          <Icon name="upload" size={15} />
+                          {uploadingLogo ? 'Đang tải logo…' : 'Chọn ảnh từ máy'}
+                        </button>
+                        {form.logo_url && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => setForm((current) => ({ ...current, logo_url: '' }))}
+                          >
+                            Xóa logo
+                          </button>
+                        )}
+                      </div>
+                      <span className="muted small">PNG, JPG, WEBP, GIF tối đa 5 MB. Hoặc dán URL trực tiếp bên dưới.</span>
+                    </div>
+                  </div>
+                  <input
+                    className="input"
+                    name="logo_url"
+                    type="text"
+                    value={form.logo_url}
+                    onChange={handleChange}
+                    placeholder="https://congty.vn/logo.png hoặc tải ảnh từ máy"
+                  />
+                </div>
                 <label className="form-field">
                   <span>Mô tả doanh nghiệp</span>
                   <textarea className="input textarea recruiter-description" name="description" rows={6} value={form.description} onChange={handleChange} placeholder="Giới thiệu lĩnh vực hoạt động, văn hóa và môi trường làm việc..." />

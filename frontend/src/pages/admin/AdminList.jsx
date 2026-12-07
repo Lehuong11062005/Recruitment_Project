@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Icon from '../../components/Icon';
 
 const PAGE_SIZE = 20;
 
@@ -9,6 +10,7 @@ export default function AdminList({
   searchLabel,
   columns,
   renderCells,
+  renderDetailModal = null,
   tableClass = '',
 }) {
   const initialDraft = Object.fromEntries([
@@ -24,6 +26,22 @@ export default function AdminList({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+
+  useEffect(() => {
+    if (!selectedItem && !confirmState) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape' || busy) return;
+      if (confirmState) {
+        setConfirmState(null);
+      } else {
+        setSelectedItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedItem, confirmState, busy]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -82,20 +100,41 @@ export default function AdminList({
     ([key, val]) => key !== 'page' && Boolean(val)
   ) || Object.values(draftFilters).some((val) => Boolean((val || '').trim()));
 
-  async function runAction(action, confirmation) {
-    if (confirmation && !window.confirm(confirmation)) return;
+  async function executeAction(action) {
     setBusy(true);
     setError('');
     setNotice('');
     try {
       await action();
+      setConfirmState(null);
+      setSelectedItem(null);
       setNotice('Đã cập nhật thành công.');
       refresh();
     } catch (failure) {
+      setConfirmState(null);
       setError(failure.message);
     } finally {
       setBusy(false);
     }
+  }
+
+  function runAction(action, confirmation) {
+    if (confirmation) {
+      const isDanger = /xóa|khóa|từ chối|ẩn/i.test(confirmation);
+      setConfirmState({
+        message: confirmation,
+        action,
+        isDanger,
+      });
+      return;
+    }
+    return executeAction(action);
+  }
+
+  function handleRowClick(event, item) {
+    if (!renderDetailModal) return;
+    if (event.target.closest('button, a, input, select, textarea, summary, details')) return;
+    setSelectedItem(item);
   }
 
   return (
@@ -192,7 +231,13 @@ export default function AdminList({
                   </thead>
                   <tbody>
                     {data.items.map((item) => (
-                      <tr key={item.id}>{renderCells(item, runAction, busy)}</tr>
+                      <tr
+                        key={item.id}
+                        className={renderDetailModal ? 'admin-row-clickable' : undefined}
+                        onClick={(event) => handleRowClick(event, item)}
+                      >
+                        {renderCells(item, runAction, busy, () => setSelectedItem(item))}
+                      </tr>
                     ))}
                   </tbody>
                 </table>
@@ -225,6 +270,77 @@ export default function AdminList({
             )}
           </>
         )
+      )}
+
+      {selectedItem && renderDetailModal && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) setSelectedItem(null);
+          }}
+        >
+          <div className="modal-card admin-modal-card">
+            {renderDetailModal(selectedItem, {
+              close: () => !busy && setSelectedItem(null),
+              runAction,
+              busy,
+            })}
+          </div>
+        </div>
+      )}
+
+      {confirmState && (
+        <div
+          className="modal-backdrop admin-confirm-backdrop"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="admin-confirm-title"
+          aria-describedby="admin-confirm-desc"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) setConfirmState(null);
+          }}
+        >
+          <div className="modal-card admin-confirm-card">
+            <div className="admin-confirm-head">
+              <span className={`admin-confirm-icon ${confirmState.isDanger ? 'danger' : ''}`}>
+                <Icon name="warning" size={20} />
+              </span>
+              <div className="admin-confirm-copy">
+                <h3 id="admin-confirm-title">Xác nhận thao tác</h3>
+                <p id="admin-confirm-desc">{confirmState.message}</p>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Đóng"
+                disabled={busy}
+                onClick={() => setConfirmState(null)}
+              >
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            <div className="admin-confirm-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => setConfirmState(null)}
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                className={`btn ${confirmState.isDanger ? 'btn-danger' : 'btn-primary'}`}
+                disabled={busy}
+                onClick={() => executeAction(confirmState.action)}
+              >
+                {busy ? 'Đang xử lý…' : 'Xác nhận'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

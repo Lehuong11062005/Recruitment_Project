@@ -11,10 +11,17 @@ class Settings:
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
 
-    # --- UC-C3: upload CV ---
+    # --- UC-C3: upload CV & Media (Cloudinary + fallback local) ---
     # Thư mục lưu file (tương đối so với thư mục core-service); đã nằm trong .gitignore
     UPLOAD_DIR: Path = (Path(__file__).resolve().parents[2] / os.getenv("UPLOAD_DIR", "uploads")).resolve()
     CV_MAX_SIZE_MB: int = int(os.getenv("CV_MAX_SIZE_MB", "5"))
+    LOGO_MAX_SIZE_MB: int = int(os.getenv("LOGO_MAX_SIZE_MB", "5"))
+    CHAT_FILE_MAX_SIZE_MB: int = int(os.getenv("CHAT_FILE_MAX_SIZE_MB", "10"))
+    CLOUDINARY_CLOUD_NAME: str = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    CLOUDINARY_API_KEY: str = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    CLOUDINARY_API_SECRET: str = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+    CLOUDINARY_FOLDER: str = os.getenv("CLOUDINARY_FOLDER", "careerai").strip().strip("/") or "careerai"
+    CLOUDINARY_TIMEOUT_SECONDS: float = float(os.getenv("CLOUDINARY_TIMEOUT_SECONDS") or "20")
     # AI Service thực tế (port 8002); blank environment values use this default too.
     AI_URL: str = os.getenv("AI_URL") or "http://localhost:8002"
     AI_TIMEOUT_SECONDS: float = float(os.getenv("AI_TIMEOUT_SECONDS", "30"))

@@ -126,10 +126,23 @@ class SimilarityService:
                 alias for alias, canonical in aliases.items()
                 if canonical.casefold() == required.casefold()
             ]
-            if any(
-                re.search(r"(?<![\w#+])" + re.escape(term) + r"(?![\w#+])", cv_text, re.IGNORECASE)
-                for term in terms
-            ):
+            matched_via_text = False
+            for term in terms:
+                if term.upper() in ("C", "R"):
+                    pattern = (
+                        r"(?:(?<=[:,\n•;(\s])|^)"
+                        + re.escape(term.upper())
+                        + r"(?=[,;\n)\s/]|$)(?!\s*(?:CP|TNHH|Level))"
+                    )
+                    if re.search(pattern, cv_text):
+                        matched_via_text = True
+                        break
+                else:
+                    pattern = r"(?<![\w#+])" + re.escape(term) + r"(?![\w#+])"
+                    if re.search(pattern, cv_text, re.IGNORECASE):
+                        matched_via_text = True
+                        break
+            if matched_via_text:
                 matched.append(required)
             else:
                 missing.append(required)

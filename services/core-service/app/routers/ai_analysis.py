@@ -17,7 +17,7 @@ from app.models.skill import SkillsTaxonomy
 from app.models.user import User
 from app.schemas.application import AIAnalysisResponse, ApplicationResponse, SkillRef
 from app.schemas.job import MatchingWeightsSchema
-from app.services import application_service
+from app.services import application_service, cloudinary_service
 from app.services.cv_service import read_limited
 from app.services.cv_utils import CVError, match_skill_names, validate_pdf
 
@@ -76,7 +76,10 @@ async def _analyze_file(
     data: bytes,
     candidate_experience_years: float = 0.0,
 ) -> tuple[dict, dict, list[SkillsTaxonomy]]:
-    parsed = await application_service._call_ai_parse(filename, data)
+    try:
+        parsed = await application_service._call_ai_parse(filename, data)
+    except application_service.AIParseClientError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     if parsed is None:
         raise HTTPException(status_code=503, detail="AI Service hiện chưa thể phân tích CV")
     skills = await SkillsTaxonomy.find_all().to_list()
@@ -209,7 +212,12 @@ async def retry_ai_analysis(
     app.updated_at = datetime.utcnow()
     await app.save()
     try:
-        cv_path = CV_DIR / str(app.candidate_id) / app.cv_url.rsplit("/", 1)[-1]
+        cv_name = app.cv_url.split("?", 1)[0].rsplit("/", 1)[-1]
+        if not cv_name.lower().endswith(".pdf"):
+            cv_name = f"{cv_name}.pdf"
+        cv_path = CV_DIR / str(app.candidate_id) / cv_name
+        if not cv_path.is_file() and app.cv_url.startswith(("https://", "http://")):
+            await cloudinary_service.download_url_to_path(app.cv_url, cv_path)
         if not cv_path.is_file():
             raise HTTPException(status_code=404, detail="Không tìm thấy file CV đã lưu")
 

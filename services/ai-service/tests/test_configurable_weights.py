@@ -215,3 +215,25 @@ def test_match_endpoint_edge_cases_and_snapshot(monkeypatch):
         files={"file": ("cv.pdf", pdf_bytes, "application/pdf")},
     )
     assert resp_cv_bad.status_code == 422
+
+
+def test_c_language_fallback_does_not_match_company_cp(monkeypatch):
+    stub_model = _DeterministicModel()
+    monkeypatch.setattr(ModelLoader, "model", stub_model)
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/v1/ai/match",
+        json={
+            "cv_text": "Nhân viên kinh doanh tại Công ty CP Thương mại Hà Nội, sử dụng Excel.",
+            "jd_text": "Tuyển lập trình viên nhúng ngôn ngữ C",
+            "candidate_skills": ["Excel"],
+            "required_skills": ["C"],
+            "candidate_experience_years": 2,
+            "job_experience_required": 1,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert "C" in body["ai_analysis"]["missing"]
+    assert "C" not in body["ai_analysis"]["matched"]

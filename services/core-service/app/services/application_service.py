@@ -43,7 +43,8 @@ from app.schemas.application import (
     SkillRef,
     StatusHistoryItem,
 )
-from app.services.cv_service import _url_to_path, read_limited
+from app.services import cloudinary_service
+from app.services.cv_service import _url_to_path, ensure_local_cv_path, read_limited
 from app.services import notification_service
 from app.services.cv_utils import CVError, map_skill_names, validate_pdf
 
@@ -81,6 +82,15 @@ def _candidate_experience_years(user: User) -> float:
     return years_total
 
 
+class AIParseClientError(Exception):
+    """Raised when AI Service rejects a CV with a 4xx client error (e.g. 422 scanned PDF)."""
+
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
 async def _call_ai_parse(filename: str, data: bytes) -> Optional[Dict[str, Any]]:
     """Parse a PDF with the AI Service; return None for unavailable or invalid responses."""
     url = _ai_url(AI_PARSE_PATH)
@@ -90,6 +100,16 @@ async def _call_ai_parse(filename: str, data: bytes) -> Optional[Dict[str, Any]]
                 url,
                 files={"file": (filename, data, "application/pdf")},
             )
+        if 400 <= resp.status_code < 500:
+            detail = "Không thể trích xuất nội dung từ file CV PDF."
+            try:
+                err_payload = resp.json()
+                if isinstance(err_payload, dict) and isinstance(err_payload.get("detail"), str):
+                    detail = err_payload["detail"]
+            except ValueError:
+                pass
+            logger.warning("AI parse rejected CV (%s, status=%s): %s", url, resp.status_code, detail)
+            raise AIParseClientError(resp.status_code, detail)
         resp.raise_for_status()
         payload = resp.json()
         if not isinstance(payload, dict):
@@ -208,14 +228,22 @@ async def _resolve_cv(user: User, file: Optional[UploadFile]) -> tuple:
         data = await read_limited(file, max_bytes)
         validate_pdf(filename, data, max_bytes)
     else:
-        src = _url_to_path(user.id, user.profile.cv_url if user.profile else None)
+        src = await ensure_local_cv_path(user.id, user.profile.cv_url if user.profile else None)
         if src is None or not src.exists():
             raise CVError(400, "Bạn chưa có CV trong hồ sơ, hãy đính kèm file PDF khi nộp đơn")
         data = await asyncio.to_thread(src.read_bytes)
         filename = src.name
         validate_pdf(filename, data, max_bytes)
-    path, url = await asyncio.to_thread(_save_file, user.id, data)
-    return data, filename, path, url
+    path, local_url = await asyncio.to_thread(_save_file, user.id, data)
+    cloud_url = await cloudinary_service.upload_bytes(
+        data=data,
+        filename=path.name,
+        content_type="application/pdf",
+        subfolder=f"cvs/{user.id}",
+        resource_type="raw",
+        public_id=path.name,
+    )
+    return data, filename, path, (cloud_url or local_url)
 
 
 def _skill_maps(skills) -> tuple:
@@ -402,7 +430,7 @@ async def _get_authorized_application(
 async def get_cv_file_path(user: User, application_id: PydanticObjectId) -> Path:
     """Task 8.3: đường dẫn file PDF gốc của đơn sau khi kiểm tra quyền."""
     app = await _get_authorized_application(user, application_id)
-    path = _url_to_path(app.candidate_id, app.cv_url)   # đã chặn path traversal
+    path = await ensure_local_cv_path(app.candidate_id, app.cv_url)   # đã chặn path traversal + hỗ trợ cloud cache
     if path is None or not path.exists():
         raise CVError(404, "Không tìm thấy file CV")
     return path
@@ -476,7 +504,10 @@ async def apply_job(
     weights_snapshot = None
     ai_status = "FAILED"
     version = "v1.0"
-    parsed = await _call_ai_parse(filename, data)
+    try:
+        parsed = await _call_ai_parse(filename, data)
+    except AIParseClientError:
+        parsed = None
     if parsed is not None:
         parsed_text = parsed["parsed_text"]
         embedding = [float(value) for value in parsed["embedding_vector"]]

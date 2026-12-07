@@ -130,7 +130,7 @@ class JobService:
         text_to_embed = f"{title}\n{description}\nSkills: {', '.join(skills)}"
         
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(timeout=settings.AI_TIMEOUT_SECONDS) as client:
                 response = await client.post(ai_service_url, json={"text": text_to_embed})
                 response.raise_for_status()
                 data = response.json()

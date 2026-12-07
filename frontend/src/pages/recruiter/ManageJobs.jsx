@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { useAuth } from '../../hooks/useAuth';
@@ -8,6 +8,31 @@ const DEFAULT_WEIGHTS_PCT = {
   skill_pct: '50',
   semantic_pct: '35',
   experience_pct: '15',
+};
+
+const INITIAL_WEIGHT_ORDER = ['skill_pct', 'semantic_pct', 'experience_pct'];
+
+const rebalanceWeights = (currentForm, changedField, rawValue, currentOrder) => {
+  const clamped = Math.round(Math.max(0, Math.min(100, rawValue)) * 100) / 100;
+  const others = currentOrder.filter((field) => field !== changedField);
+  const [keptField, absorbField] = others;
+
+  let keptVal = Math.max(0, Math.min(100, Number(currentForm[keptField]) || 0));
+  let absorbVal = Math.round((100 - clamped - keptVal) * 100) / 100;
+
+  if (absorbVal < 0) {
+    absorbVal = 0;
+    keptVal = Math.round((100 - clamped) * 100) / 100;
+  }
+
+  return {
+    nextWeights: {
+      [changedField]: String(clamped),
+      [keptField]: String(keptVal),
+      [absorbField]: String(absorbVal),
+    },
+    nextOrder: [changedField, keptField, absorbField],
+  };
 };
 
 const WEIGHT_CRITERIA = [
@@ -224,9 +249,12 @@ export default function ManageJobs() {
     ));
   }, [jobs, query]);
 
+  const weightOrderRef = useRef(INITIAL_WEIGHT_ORDER);
+
   const openCreateForm = () => {
     setEditingJob(null);
     setForm(emptyForm);
+    weightOrderRef.current = INITIAL_WEIGHT_ORDER;
     setSelectedSkills([]);
     setError('');
     setModalOpen(true);
@@ -246,6 +274,7 @@ export default function ManageJobs() {
       currency: job.salary?.currency || 'VND',
       ...weightsToFormPct(job.matching_weights),
     });
+    weightOrderRef.current = INITIAL_WEIGHT_ORDER;
     setSelectedSkills(Array.isArray(job.required_skills) ? job.required_skills.map(String) : []);
     setError('');
     setModalOpen(true);
@@ -256,7 +285,40 @@ export default function ManageJobs() {
     setForm((current) => ({ ...current, [name]: value }));
   };
 
+  const handleWeightChange = (field, rawValue, isSlider = false) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (!isSlider && trimmed === '') {
+      setForm((current) => ({ ...current, [field]: '' }));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      if (!isSlider) {
+        setForm((current) => ({ ...current, [field]: rawValue }));
+      }
+      return;
+    }
+    if (!isSlider && (parsed < 0 || parsed > 100)) {
+      setForm((current) => ({ ...current, [field]: rawValue }));
+      return;
+    }
+    setForm((current) => {
+      const { nextWeights, nextOrder } = rebalanceWeights(
+        current,
+        field,
+        parsed,
+        weightOrderRef.current
+      );
+      weightOrderRef.current = nextOrder;
+      return {
+        ...current,
+        ...nextWeights,
+      };
+    });
+  };
+
   const resetDefaultWeights = () => {
+    weightOrderRef.current = INITIAL_WEIGHT_ORDER;
     setForm((current) => ({
       ...current,
       ...DEFAULT_WEIGHTS_PCT,
@@ -495,9 +557,11 @@ export default function ManageJobs() {
                               className="input ai-weight-number"
                               name={criterion.field}
                               type="number"
+                              min="0"
+                              max="100"
                               step="any"
                               value={form[criterion.field]}
-                              onChange={handleChange}
+                              onChange={(event) => handleWeightChange(criterion.field, event.target.value, false)}
                             />
                             <span>%</span>
                           </div>
@@ -511,7 +575,7 @@ export default function ManageJobs() {
                           max="100"
                           step="1"
                           value={numericVal}
-                          onChange={handleChange}
+                          onChange={(event) => handleWeightChange(criterion.field, event.target.value, true)}
                         />
                         <p className="ai-weight-hint">{criterion.hint}</p>
                       </div>

@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Optional
 from beanie import Document, PydanticObjectId
 from pydantic import Field
+from pymongo import ASCENDING, IndexModel
 
 class Notification(Document):
     user_id: PydanticObjectId             # FK tham chiếu users
@@ -17,5 +18,9 @@ class Notification(Document):
         name = "notifications"
         indexes = [
             [("user_id", 1), ("is_read", 1)],
-            [("expire_at", 1)],           # TTL index tự dọn bản ghi hết hạn
+            IndexModel(
+                [("expire_at", ASCENDING)],
+                expireAfterSeconds=0,
+                name="notification_expire_ttl",
+            ),
         ]

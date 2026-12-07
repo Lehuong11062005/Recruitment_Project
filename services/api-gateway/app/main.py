@@ -16,7 +16,7 @@ app.add_middleware(
 
 @app.get("/")
 def root():
-    return {"messager": "Api-gateway is running"}
+    return {"message": "Api-gateway is running"}
 
 app.include_router(ws_router)
 app.include_router(ai_router)
