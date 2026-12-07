@@ -15,18 +15,24 @@ Giao thức WebSocket (JSON):
                       {"event":"pong"}  |  {"event":"error","detail":"..."}
     Đóng kết nối: 4401 = token sai/hết hạn, 4403 = không phải thành viên phòng, 4404 = không có phòng.
 """
+import asyncio
 import json
 import logging
+import re
+import uuid
 from collections import defaultdict
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
+from app.core.config import settings
 from app.core.deps import get_current_user
 from app.core.security import JWTError, decode_access_token
+from app.core.storage import CHAT_DIR, UPLOAD_URL_PREFIX
 from app.models.user import User
 from app.schemas.chat import (
     ConversationCreate,
@@ -34,8 +40,30 @@ from app.schemas.chat import (
     MessageResponse,
     WSIncomingMessage,
 )
-from app.services import chat_service
+from app.services import chat_service, cloudinary_service
 from app.services.chat_service import ChatError
+from app.services.cv_service import read_limited
+from app.services.cv_utils import CVError
+
+CHAT_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+CHAT_FILE_TYPES = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".zip": "application/zip",
+}
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +112,84 @@ async def get_messages(
         return await chat_service.list_messages(user, oid, limit, before)
     except ChatError as exc:
         raise HTTPException(exc.status_code, exc.message)
+
+
+@router.post("/{conversation_id}/attachments",
+             summary="Upload tệp hoặc ảnh đính kèm trong cuộc hội thoại (Cloudinary + fallback local)")
+async def upload_chat_attachment(
+    conversation_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    oid = _parse_oid(conversation_id, "conversation_id")
+    try:
+        conv = await chat_service.get_conversation_for_user(user, oid)
+    except ChatError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+
+    raw_name = (file.filename or "").strip()
+    ext = Path(raw_name).suffix.lower()
+    if ext in CHAT_IMAGE_TYPES:
+        message_type = "IMAGE"
+        content_type = CHAT_IMAGE_TYPES[ext]
+        resource_type = "image"
+    elif ext in CHAT_FILE_TYPES:
+        message_type = "FILE"
+        content_type = CHAT_FILE_TYPES[ext]
+        resource_type = "raw"
+    else:
+        raise HTTPException(
+            400,
+            "Định dạng tệp chưa được hỗ trợ. Chỉ chấp nhận ảnh (PNG, JPG, WEBP, GIF) hoặc tài liệu (PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, ZIP).",
+        )
+
+    max_bytes = settings.CHAT_FILE_MAX_SIZE_MB * 1024 * 1024
+    try:
+        data = await read_limited(file, max_bytes)
+    except CVError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+    if not data:
+        raise HTTPException(400, "Tệp tải lên rỗng.")
+
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(raw_name).stem).strip("._-")[:60] or "file"
+    uid = uuid.uuid4().hex[:12]
+    stored_name = f"{uid}_{safe_stem}{ext}"
+    public_id = f"{uid}_{safe_stem}" if resource_type == "image" else stored_name
+
+    cloud_url = await cloudinary_service.upload_bytes(
+        data=data,
+        filename=stored_name,
+        content_type=content_type,
+        subfolder=f"chat/{conv.id}",
+        resource_type=resource_type,
+        public_id=public_id,
+    )
+    if cloud_url:
+        return {
+            "url": cloud_url,
+            "filename": raw_name,
+            "content_type": content_type,
+            "message_type": message_type,
+            "size": len(data),
+            "storage": "cloudinary",
+        }
+
+    # Fallback lưu cục bộ vào uploads/chat/<conv_id>/
+    conv_dir = CHAT_DIR / str(conv.id)
+
+    def _write() -> None:
+        conv_dir.mkdir(parents=True, exist_ok=True)
+        (conv_dir / stored_name).write_bytes(data)
+
+    await asyncio.to_thread(_write)
+    return {
+        "url": f"{UPLOAD_URL_PREFIX}/chat/{conv.id}/{stored_name}",
+        "filename": raw_name,
+        "content_type": content_type,
+        "message_type": message_type,
+        "size": len(data),
+        "storage": "local",
+    }
 
 
 # ===================== WebSocket =====================

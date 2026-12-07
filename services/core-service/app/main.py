@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.core.database import init_db
-from app.core.storage import ensure_upload_dirs
+from app.core.storage import mount_public_uploads
 from app.routers import (
     admin,
     ai_analysis,
@@ -39,8 +39,8 @@ app.include_router(chat.router, prefix="/api/v1/conversations", tags=["Chat"])
 app.include_router(chat.ws_router, tags=["Chat WebSocket"])  # ws://localhost:8001/ws/chat/{conversation_id}?token={jwt}
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["Admin"])
 
-# Không mount /uploads công khai nữa: CV chỉ xem qua GET /api/v1/applications/{id}/cv (có phân quyền)
-ensure_upload_dirs()
+# Chỉ mount /uploads/logos và /uploads/chat; CV vẫn riêng tư qua GET /api/v1/applications/{id}/cv
+mount_public_uploads(app)
 
 @app.get("/health", tags=["System"])
 async def health_check():

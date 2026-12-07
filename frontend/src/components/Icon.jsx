@@ -25,6 +25,7 @@ const iconPaths = {
   chevron: <path d="m9 18 6-6-6-6" />,
   logout: <><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></>,
   warning: <><path d="M10.3 3.6 2.4 18a2 2 0 0 0 1.8 3h15.6a2 2 0 0 0 1.8-3L13.7 3.6a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></>,
+  x: <path d="M18 6 6 18M6 6l12 12" />,
 };
 
 export default function Icon({ name, size = 20, className = '' }) {

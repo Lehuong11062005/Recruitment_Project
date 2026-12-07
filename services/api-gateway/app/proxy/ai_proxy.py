@@ -1,12 +1,18 @@
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 import httpx
 
 from app.config import settings
+from app.core.security import verify_token
 
 router = APIRouter()
 
-@router.api_route("/api/v1/ai/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
+@router.api_route(
+    "/api/v1/ai/{path:path}",
+    methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
+    dependencies=[Depends(verify_token)],
+    include_in_schema=False,
+)
 async def proxy_ai(path: str, request: Request):
     url = f"{settings.AI_URL.rstrip('/')}/api/v1/ai/{path.lstrip('/')}"
     # 1. BẮT BUỘC: await để lấy dữ liệu bytes thật

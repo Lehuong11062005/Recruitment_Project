@@ -35,14 +35,13 @@ a { text-underline-offset: 3px; }
 .sidebar {
   position: sticky;
   top: 0;
-  inset: auto;
+  align-self: start;
   display: flex;
   flex-direction: column;
   gap: 1.2rem;
   box-sizing: border-box;
   width: var(--sidebar, 264px);
   height: 100vh;
-  min-height: 620px;
   padding: 1.35rem 1rem 1rem;
   overflow-y: auto;
   color: #f8fafc;

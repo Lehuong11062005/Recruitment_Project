@@ -1,10 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../../components/Icon';
-import { WS_URL } from '../../config/env';
+import { API_URL, WS_URL } from '../../config/env';
 import { useAuth } from '../../hooks/useAuth';
 import { chatService } from '../../services/chatService';
 import { storage } from '../../utils/storage';
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)(\?.*)?$/i;
+
+function resolveAttachmentUrl(url = '') {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${API_URL.replace(/\/$/, '')}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+}
+
+function isImageAttachment(url = '', messageType = '') {
+  return messageType === 'IMAGE' || IMAGE_EXT_RE.test(String(url || ''));
+}
+
+function attachmentLabel(url = '') {
+  try {
+    const clean = String(url || '').split('?')[0];
+    const last = decodeURIComponent(clean.substring(clean.lastIndexOf('/') + 1));
+    // Bỏ prefix 12 ký tự hex + "_" nếu có
+    const stripped = last.replace(/^[0-9a-f]{12}_/i, '');
+    return stripped || 'Tệp đính kèm';
+  } catch {
+    return 'Tệp đính kèm';
+  }
+}
 
 const WS_STATE_META = {
   idle: { label: 'Chưa chọn hội thoại', tone: 'badge-gray' },
@@ -90,11 +115,13 @@ export default function ChatPage() {
   const [wsStatus, setWsStatus] = useState({ convId: '', state: 'idle', error: '' });
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
   const activeConvRef = useRef('');
   const bottomRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const refreshConversationsSilently = useCallback(() => {
     chatService
@@ -433,6 +460,48 @@ export default function ChatPage() {
     }
   };
 
+  const handleAttachFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !activeId || uploadingFile) return;
+
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setWsStatus((prev) => ({
+        ...prev,
+        convId: activeId,
+        error: 'Kết nối realtime chưa sẵn sàng. Vui lòng chờ kết nối lại rồi gửi tệp.',
+      }));
+      return;
+    }
+
+    setUploadingFile(true);
+    setWsStatus((prev) => ({ ...prev, convId: activeId, error: '' }));
+    try {
+      const uploaded = await chatService.uploadAttachment(activeId, file);
+      if (!uploaded?.url) {
+        throw new Error('Không nhận được đường dẫn tệp sau khi tải lên.');
+      }
+      socket.send(
+        JSON.stringify({
+          event: 'message',
+          message_type: uploaded.message_type || 'FILE',
+          content: draft.trim(),
+          attachments: [uploaded.url],
+        })
+      );
+      setDraft('');
+    } catch (err) {
+      setWsStatus((prev) => ({
+        ...prev,
+        convId: activeId,
+        error: err?.message || 'Không thể tải tệp đính kèm lên.',
+      }));
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
   const wsBadge = WS_STATE_META[effectiveWsState] || WS_STATE_META.idle;
   const counterpartName = activeConversation?.other_user?.full_name || 'Người dùng';
   const isCandidate = user?.role === 'CANDIDATE' || user?.user_type === 'CANDIDATE';
@@ -587,17 +656,43 @@ export default function ChatPage() {
                       <div className="chat-bubble">
                         {msg.content && <p>{msg.content}</p>}
                         {Array.isArray(msg.attachments) &&
-                          msg.attachments.map((url) => (
-                            <a
-                              key={url}
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="chat-attachment-link"
-                            >
-                              <Icon name="file" size={14} /> Tệp đính kèm
-                            </a>
-                          ))}
+                          msg.attachments.map((url) => {
+                            const href = resolveAttachmentUrl(url);
+                            if (isImageAttachment(url, msg.message_type)) {
+                              return (
+                                <a
+                                  key={url}
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ display: 'block', marginTop: msg.content ? '8px' : 0 }}
+                                >
+                                  <img
+                                    src={href}
+                                    alt={attachmentLabel(url)}
+                                    style={{
+                                      maxWidth: '240px',
+                                      maxHeight: '220px',
+                                      borderRadius: '10px',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                </a>
+                              );
+                            }
+                            return (
+                              <a
+                                key={url}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="chat-attachment-link"
+                              >
+                                <Icon name="file" size={14} /> {attachmentLabel(url)}
+                              </a>
+                            );
+                          })}
                         <span className="chat-bubble-time">{formatMessageTime(msg.created_at)}</span>
                       </div>
                     </div>
@@ -609,12 +704,31 @@ export default function ChatPage() {
 
             <form className="chat-composer" onSubmit={handleSend}>
               <input
+                ref={fileInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                onChange={handleAttachFile}
+                style={{ display: 'none' }}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                title="Đính kèm ảnh hoặc tài liệu (tối đa 10 MB)"
+                aria-label="Đính kèm tệp"
+                disabled={uploadingFile || effectiveWsState !== 'connected'}
+                onClick={() => fileInputRef.current?.click()}
+                style={{ flexShrink: 0, paddingInline: '12px' }}
+              >
+                <Icon name="upload" size={16} />
+                <span>{uploadingFile ? 'Đang tải...' : 'Tệp'}</span>
+              </button>
+              <input
                 type="text"
                 className="input chat-composer-input"
                 aria-label="Nội dung tin nhắn"
                 placeholder={
                   effectiveWsState === 'connected'
-                    ? 'Nhập tin nhắn và nhấn Enter để gửi...'
+                    ? 'Nhập tin nhắn hoặc đính kèm tệp rồi gửi...'
                     : 'Đang kết nối tới máy chủ chat...'
                 }
                 maxLength={2000}
@@ -625,7 +739,7 @@ export default function ChatPage() {
               <button
                 type="submit"
                 className="btn btn-primary chat-send-btn"
-                disabled={!draft.trim() || sending || effectiveWsState !== 'connected'}
+                disabled={!draft.trim() || sending || uploadingFile || effectiveWsState !== 'connected'}
               >
                 <Icon name="send" size={16} />
                 <span>{sending ? 'Đang gửi...' : 'Gửi'}</span>

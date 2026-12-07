@@ -51,7 +51,7 @@ async def reset_my_profile(user: User = Depends(get_current_candidate)):
             summary="Xem trước file CV PDF hiện tại trong hồ sơ (UC-C3)")
 async def get_my_cv(user: User = Depends(get_current_candidate)):
     try:
-        path = cv_service.get_my_cv_file_path(user)
+        path = await cv_service.resolve_my_cv_file_path(user)
     except CVError as e:
         raise HTTPException(e.status_code, e.message)
     return FileResponse(

@@ -73,9 +73,12 @@ class AdminUserItem(BaseModel):
     id: PydanticObjectId
     full_name: str
     email: str
+    phone: str | None = None
     role: str
     user_type: str | None
     status: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class AdminCompanyItem(BaseModel):
@@ -83,11 +86,14 @@ class AdminCompanyItem(BaseModel):
 
     id: PydanticObjectId
     name: str
+    logo_url: str | None = None
     industry: str | None
     address: str | None
     website: str | None
     description: str | None
     verification_status: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class AdminJobItem(BaseModel):
@@ -99,7 +105,12 @@ class AdminJobItem(BaseModel):
     company_id: PydanticObjectId
     company_name: str | None = None
     location: str | None
+    level: str | None = None
+    salary: str | None = None
+    experience_required: float | None = None
     status: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     deleted_at: datetime | None
 
 

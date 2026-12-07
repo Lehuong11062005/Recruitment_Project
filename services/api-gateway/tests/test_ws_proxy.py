@@ -104,4 +104,20 @@ def test_gateway_http_root_still_healthy():
     client = TestClient(app)
     resp = client.get("/")
     assert resp.status_code == 200
-    assert "Api-gateway" in resp.json().get("messager", "")
+    assert "Api-gateway" in resp.json().get("message", "")
+
+
+def test_ai_proxy_rejects_missing_token():
+    client = TestClient(app)
+    resp = client.post("/api/v1/ai/embed", json={"text": "Python"})
+    assert resp.status_code == 401
+
+
+def test_ai_proxy_rejects_invalid_token():
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/ai/embed",
+        json={"text": "Python"},
+        headers={"Authorization": "Bearer invalid.jwt.token"},
+    )
+    assert resp.status_code == 401
