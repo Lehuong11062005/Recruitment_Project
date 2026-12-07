@@ -14,3 +14,12 @@ cv_test_report/
 *.log
 *.dump
 *.bson
+
+# Reports, Word documents, archives, and sample CV bundles
+*.docx
+*.zip
+CV/
+AUDIT_REPORT.md
+docs/defense_report/
+docs/week12_week13/
+docs/ai_matching/evaluation_results/checkpoint_*.json
