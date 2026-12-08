@@ -19,6 +19,21 @@ const formatDate = (value) => {
     : date.toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
+const formatSalary = (salary) => {
+  if (!salary) return 'Thỏa thuận';
+  if (typeof salary === 'string') return salary.trim() || 'Thỏa thuận';
+  if (typeof salary === 'object') {
+    const currency = salary.currency || 'VND';
+    const min = salary.min != null && salary.min !== '' ? Number(salary.min) : null;
+    const max = salary.max != null && salary.max !== '' ? Number(salary.max) : null;
+    const fmt = (n) => Number(n).toLocaleString('vi-VN');
+    if (min && max) return `${fmt(min)} – ${fmt(max)} ${currency}`;
+    if (min) return `Từ ${fmt(min)} ${currency}`;
+    if (max) return `Đến ${fmt(max)} ${currency}`;
+  }
+  return 'Thỏa thuận';
+};
+
 export default function ModerateJobs() {
   return (
     <AdminList
@@ -36,7 +51,7 @@ export default function ModerateJobs() {
             {item.location && <small>{item.location}</small>}
           </td>
           <td>
-            <strong>{item.salary || 'Thỏa thuận'}</strong>
+            <strong>{formatSalary(item.salary)}</strong>
             <small>{item.level || 'Chưa rõ cấp bậc'}</small>
           </td>
           <td>
@@ -106,7 +121,7 @@ export default function ModerateJobs() {
             </div>
             <div>
               <span>Mức lương</span>
-              <strong>{item.salary || 'Thỏa thuận'}</strong>
+              <strong>{formatSalary(item.salary)}</strong>
             </div>
             <div>
               <span>Cấp bậc</span>

@@ -134,6 +134,10 @@ export const jobService = {
     return api.get('/api/v1/skills', { params });
   },
 
+  createSkill(name, category = 'Other') {
+    return api.post('/api/v1/skills', { name, category });
+  },
+
   // danh sách ứng viên của tin, đã xếp hạng theo ai_match_score giảm dần.
   getJobApplications(jobId, params = {}) {
     return api.get(

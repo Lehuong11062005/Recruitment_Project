@@ -1,3 +1,6 @@
+import re
+import unicodedata
+
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 
@@ -8,6 +11,15 @@ from app.services import cv_service, profile_service
 from app.services.cv_utils import CVError
 
 router = APIRouter()
+
+
+def _build_profile_pdf_filename(full_name: str | None) -> str:
+    text = (full_name or "").replace("đ", "d").replace("Đ", "D")
+    ascii_name = "".join(
+        ch for ch in unicodedata.normalize("NFD", text) if unicodedata.category(ch) != "Mn"
+    )
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", ascii_name).strip("_")
+    return f"Ho_So_{slug or 'Ung_Vien'}.pdf"
 
 
 @router.get("/me/profile", response_model=ProfileResponse, summary="Xem hồ sơ cá nhân (UC-C2)")
@@ -23,11 +35,12 @@ async def get_my_profile(user: User = Depends(get_current_candidate)):
 )
 async def export_my_profile(user: User = Depends(get_current_candidate)):
     pdf = await profile_service.export_profile_pdf(user)
+    filename = _build_profile_pdf_filename(user.full_name)
     return Response(
         content=pdf,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": 'attachment; filename="ho-so-ung-vien.pdf"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "private, no-store",
         },
     )
