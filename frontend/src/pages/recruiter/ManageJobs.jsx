@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
+import SkillPicker from '../../components/SkillPicker';
 import { useAuth } from '../../hooks/useAuth';
 import { jobService } from '../../services/jobService';
 
@@ -333,6 +334,23 @@ export default function ManageJobs() {
     ));
   };
 
+  const handleCreateSkill = async (name) => {
+    const created = await jobService.createSkill(name);
+    const skillObj = created?.data ?? created;
+    const normalized = {
+      id: String(skillObj?.id ?? skillObj?._id ?? ''),
+      name: String(skillObj?.name || name).trim(),
+      category: skillObj?.category || 'Other',
+    };
+    if (!normalized.id) throw new Error('Không nhận được mã kỹ năng mới từ máy chủ.');
+    setSkills((prev) =>
+      prev.some((item) => String(item.id || item._id) === normalized.id) ? prev : [...prev, normalized]
+    );
+    setSelectedSkills((current) => (
+      current.includes(normalized.id) ? current : [...current, normalized.id]
+    ));
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!weightsValidation.valid) {
@@ -486,13 +504,16 @@ export default function ManageJobs() {
                 <div className="content-stack compact">
                   <label className="form-field"><span>Tiêu đề công việc <b className="form-required">*</b></span><input className="input" name="title" value={form.title} onChange={handleChange} required /></label>
                   <label className="form-field"><span>Nội dung chi tiết (JD) <b className="form-required">*</b></span><textarea className="input textarea" name="description" rows={8} value={form.description} onChange={handleChange} required /></label>
-                  <div className="form-field"><span>Kỹ năng yêu cầu</span><div className="taxonomy-list recruiter-skill-list">
-                    {skills.map((skill) => {
-                      const skillId = String(skill.id || skill._id);
-                      return <button className={selectedSkills.includes(skillId) ? 'selected' : ''} key={skillId} type="button" onClick={() => toggleSkill(skillId)}>{selectedSkills.includes(skillId) && <Icon name="check" size={13} />}{skill.name}</button>;
-                    })}
-                    {!skills.length && <small className="muted">Danh mục kỹ năng hiện chưa có dữ liệu.</small>}
-                  </div></div>
+                  <div className="form-field">
+                    <span>Kỹ năng yêu cầu</span>
+                    <SkillPicker
+                      catalog={skills}
+                      selectedIds={selectedSkills}
+                      onToggle={toggleSkill}
+                      onCreateSkill={handleCreateSkill}
+                      disabled={saving}
+                    />
+                  </div>
                 </div>
                 <div className="content-stack compact">
                   <div className="form-grid two">

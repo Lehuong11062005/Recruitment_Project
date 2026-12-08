@@ -3,6 +3,7 @@ import { CANDIDATE_DEMO_MODE } from '../../config/env';
 import { DEMO_PROFILE } from '../../data/candidateDemo';
 import { candidateProfileService } from '../../services/candidateProfileService';
 import Icon from '../../components/Icon';
+import SkillPicker from '../../components/SkillPicker';
 
 const EMPTY_PROFILE = {
   user_id: '', email: '', full_name: '', phone: '', summary: '', location: '',
@@ -15,30 +16,47 @@ function normalizeProfile(profile) {
   return {
     ...EMPTY_PROFILE,
     ...(profile || {}),
+    user_id: profile?.user_id ?? '',
+    email: profile?.email ?? '',
+    full_name: profile?.full_name ?? '',
+    phone: profile?.phone ?? '',
+    summary: profile?.summary ?? '',
+    location: profile?.location ?? '',
     skills: Array.isArray(profile?.skills) ? profile.skills.map(String) : [],
     experience: Array.isArray(profile?.experience) ? profile.experience.map((item) => ({
-      company: item.company || '', position: item.position || '', years: item.years ?? '', description: item.description || '',
+      company: item?.company ?? '', position: item?.position ?? '', years: item?.years ?? '', description: item?.description ?? '',
     })) : [],
     education: Array.isArray(profile?.education) ? profile.education.map((item) => ({
-      school: item.school || '', major: item.major || '', graduation_year: item.graduation_year ?? '',
+      school: item?.school ?? '', major: item?.major ?? '', graduation_year: item?.graduation_year ?? '',
     })) : [],
   };
 }
 
 function profilePayload(profile) {
+  const clean = (val) => String(val ?? '').trim();
   return {
-    full_name: profile.full_name.trim(),
-    phone: profile.phone.trim() || null,
-    summary: profile.summary.trim() || null,
-    location: profile.location.trim() || null,
+    full_name: clean(profile.full_name),
+    phone: clean(profile.phone) || null,
+    summary: clean(profile.summary) || null,
+    location: clean(profile.location) || null,
     skills: profile.skills,
     experience: profile.experience
-      .filter((item) => item.company.trim() || item.position.trim() || item.description.trim())
-      .map((item) => ({ company: item.company.trim(), position: item.position.trim(), years: item.years === '' ? null : Number(item.years), description: item.description.trim() || null })),
+      .filter((item) => clean(item.company) || clean(item.position) || clean(item.description))
+      .map((item) => ({ company: clean(item.company), position: clean(item.position), years: item.years === '' || item.years === null ? null : Number(item.years), description: clean(item.description) || null })),
     education: profile.education
-      .filter((item) => item.school.trim() || item.major.trim() || item.graduation_year !== '')
-      .map((item) => ({ school: item.school.trim(), major: item.major.trim() || null, graduation_year: item.graduation_year === '' ? null : Number(item.graduation_year) })),
+      .filter((item) => clean(item.school) || clean(item.major) || (item.graduation_year !== '' && item.graduation_year !== null))
+      .map((item) => ({ school: clean(item.school), major: clean(item.major) || null, graduation_year: item.graduation_year === '' || item.graduation_year === null ? null : Number(item.graduation_year) })),
   };
+}
+
+function buildProfilePdfFilename(fullName) {
+  const ascii = String(fullName ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, (ch) => (ch === 'đ' ? 'd' : 'D'))
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `Ho_So_${ascii || 'Ung_Vien'}.pdf`;
 }
 
 export default function CandidateProfile() {
@@ -53,6 +71,7 @@ export default function CandidateProfile() {
   const [cvFile, setCvFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [openingCv, setOpeningCv] = useState(false);
+  const [cvPreviewUrl, setCvPreviewUrl] = useState('');
   const [cvError, setCvError] = useState('');
   const [cvSuccess, setCvSuccess] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -109,6 +128,25 @@ export default function CandidateProfile() {
     ...current,
     skills: current.skills.includes(id) ? current.skills.filter((item) => item !== id) : [...current.skills, id],
   }));
+  const handleCreateSkill = async (name) => {
+    const created = await candidateProfileService.createSkill(name);
+    const skillObj = created?.data ?? created;
+    const normalized = {
+      id: String(skillObj?.id ?? skillObj?._id ?? ''),
+      name: String(skillObj?.name || name).trim(),
+      category: skillObj?.category || 'Other',
+    };
+    if (!normalized.id) throw new Error('Không nhận được mã kỹ năng mới từ máy chủ.');
+    setSkillsCatalog((prev) =>
+      prev.some((item) => String(item.id) === normalized.id) ? prev : [...prev, normalized]
+    );
+    setProfile((current) => ({
+      ...current,
+      skills: current.skills.includes(normalized.id)
+        ? current.skills
+        : [...current.skills, normalized.id],
+    }));
+  };
   const updateItem = (field, index, key, value) => setProfile((current) => ({
     ...current,
     [field]: current[field].map((item, currentIndex) => currentIndex === index ? { ...item, [key]: value } : item),
@@ -128,7 +166,7 @@ export default function CandidateProfile() {
     event.preventDefault();
     setError('');
     setSuccess('');
-    if (!profile.full_name.trim()) { setError('Họ tên không được để trống.'); return; }
+    if (!String(profile.full_name ?? '').trim()) { setError('Họ tên không được để trống.'); return; }
     if (CANDIDATE_DEMO_MODE) {
       setSuccess('Đã mô phỏng lưu hồ sơ. Dữ liệu chưa được gửi lên backend.');
       return;
@@ -180,7 +218,7 @@ export default function CandidateProfile() {
       const url = URL.createObjectURL(pdf);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'ho-so-ung-vien.pdf';
+      link.download = buildProfilePdfFilename(profile.full_name);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -192,6 +230,20 @@ export default function CandidateProfile() {
     }
   };
 
+  const closeCvPreview = () => {
+    setCvPreviewUrl((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return '';
+    });
+  };
+
+  useEffect(() => () => {
+    setCvPreviewUrl((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return '';
+    });
+  }, []);
+
   const openCurrentCV = async () => {
     setCvError('');
     if (CANDIDATE_DEMO_MODE) {
@@ -202,16 +254,10 @@ export default function CandidateProfile() {
     try {
       const blob = await candidateProfileService.getCurrentCVBlob();
       const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
-      const opened = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!opened) {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'cv_ung_vien.pdf';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      }
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setCvPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
     } catch (openError) {
       setCvError(errorText(openError));
     } finally {
@@ -259,8 +305,14 @@ export default function CandidateProfile() {
         </section>
 
         <section className="card">
-          <div className="card-header"><div><h3 className="section-title">Kỹ năng</h3><p className="muted small">Kỹ năng được lưu bằng ID trong danh mục chuẩn của backend.</p></div><Icon name="check" size={21} /></div>
-          {skillsCatalog.length === 0 ? <p className="muted text-sm">Chưa có danh mục kỹ năng để chọn.</p> : <div className="flex flex-wrap gap-2">{skillsCatalog.map((skill) => { const active = profile.skills.includes(String(skill.id)); return <button type="button" key={skill.id} onClick={() => toggleSkill(String(skill.id))} className={`rounded-full border px-3 py-1.5 text-sm ${active ? 'border-blue-600 bg-blue-50 font-semibold text-blue-700' : 'border-slate-300 text-slate-600 hover:border-blue-300'}`}>{active ? '✓ ' : '+ '}{skill.name}</button>; })}</div>}
+          <div className="card-header"><div><h3 className="section-title">Kỹ năng</h3><p className="muted small">Gõ để tìm nhanh trong danh mục chuẩn hoặc thêm kỹ năng mới nếu chưa có.</p></div><Icon name="check" size={21} /></div>
+          <SkillPicker
+            catalog={skillsCatalog}
+            selectedIds={profile.skills}
+            onToggle={toggleSkill}
+            onCreateSkill={CANDIDATE_DEMO_MODE ? null : handleCreateSkill}
+            disabled={saving}
+          />
         </section>
 
         <section className="card">
@@ -296,6 +348,53 @@ export default function CandidateProfile() {
         <button type="button" onClick={uploadCV} disabled={uploading} className="btn btn-primary mt-3 disabled:opacity-50"><Icon name="upload" size={15} />{uploading ? 'Đang tải CV…' : CANDIDATE_DEMO_MODE ? 'Mô phỏng upload CV' : 'Tải CV lên'}</button>
         {suggestedSkills.length > 0 && <div className="mt-5 rounded-lg border border-blue-200 bg-blue-50 p-4"><h4 className="font-bold text-blue-900">Kỹ năng AI gợi ý</h4><p className="muted mt-1 text-xs">Chỉ thêm vào form; cần bấm “Lưu thay đổi” để cập nhật hồ sơ.</p><div className="mt-3 flex flex-wrap gap-2">{suggestedSkills.map((skill) => <button type="button" key={skill.id} onClick={() => addSuggestedSkill(skill)} className="rounded-full border border-blue-300 bg-white px-3 py-1.5 text-sm text-blue-800">+ {skill.name}</button>)}</div></div>}
       </section>
+
+      {cvPreviewUrl && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem trước CV hiện tại"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeCvPreview();
+          }}
+        >
+          <div className="modal-card" style={{ width: 'min(920px, 96vw)', height: '88vh', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="admin-modal-header" style={{ paddingBottom: '10px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '17px' }}>Xem trước CV hiện tại</h3>
+                <p className="muted small" style={{ margin: '2px 0 0' }}>File PDF đang lưu trong hồ sơ ứng viên của bạn.</p>
+              </div>
+              <div className="admin-actions">
+                <a
+                  href={cvPreviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary"
+                >
+                  Mở tab mới
+                </a>
+                <a
+                  href={cvPreviewUrl}
+                  download={`CV_${buildProfilePdfFilename(profile.full_name).replace(/^Ho_So_/, '')}`}
+                  className="btn btn-primary"
+                >
+                  <Icon name="download" size={15} />
+                  Tải xuống
+                </a>
+                <button type="button" className="icon-button" aria-label="Đóng" onClick={closeCvPreview}>
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={cvPreviewUrl}
+              title="Xem trước CV PDF"
+              style={{ flex: 1, width: '100%', border: '1px solid var(--border, #dce5f0)', borderRadius: '10px', background: '#f8fafc' }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

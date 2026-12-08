@@ -55,7 +55,7 @@ def test_export_resolves_own_skills_and_returns_pdf(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
-    assert response.headers["content-disposition"] == 'attachment; filename="ho-so-ung-vien.pdf"'
+    assert response.headers["content-disposition"] == 'attachment; filename="Ho_So_Nguyen_Do_Thi_Anh_Tuyet.pdf"'
     assert response.headers["cache-control"] == "private, no-store"
     assert response.content.startswith(b"%PDF-")
 

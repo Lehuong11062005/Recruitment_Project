@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, Generic, Literal, TypeVar
+from typing import Any, Dict, Generic, Literal, TypeVar
 
 from beanie import PydanticObjectId
 from pydantic import BaseModel, ConfigDict, Field
@@ -106,7 +106,7 @@ class AdminJobItem(BaseModel):
     company_name: str | None = None
     location: str | None
     level: str | None = None
-    salary: str | None = None
+    salary: Dict[str, Any] | str | None = None
     experience_required: float | None = None
     status: str
     created_at: datetime | None = None
