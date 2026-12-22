@@ -19,9 +19,12 @@ async def proxy_core(path: str, request: Request):
     # Doc request body.
     body = await request.body()
 
-    # Khong chuyen header Host cua Gateway sang Core Service.
+    # Khong chuyen header Host va Accept-Encoding cua trinh duyet sang Core Service
+    # de tranh proxy cloud (Render/Cloudflare) nen br/zstd ma httpx khong giai nen.
     headers = dict(request.headers)
     headers.pop("host", None)
+    headers.pop("accept-encoding", None)
+    headers["accept-encoding"] = "identity"
 
     # Chuyen tiep request, bao gom query params.
     try:
