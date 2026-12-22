@@ -73,6 +73,8 @@ class JobCreateSchema(BaseModel):
     experience_required: int = 0
     salary: Optional[Dict[str, Any]] = None
     location: Optional[str] = None
+    hiring_quantity: int = Field(default=1, ge=1)
+    max_applications: Optional[int] = Field(default=None, ge=1)
     matching_weights: Optional[MatchingWeightsSchema] = None
 
 
@@ -84,6 +86,8 @@ class JobUpdateSchema(BaseModel):
     experience_required: Optional[int] = None
     salary: Optional[Dict[str, Any]] = None
     location: Optional[str] = None
+    hiring_quantity: Optional[int] = Field(default=None, ge=1)
+    max_applications: Optional[int] = Field(default=None, ge=1)
     matching_weights: Optional[MatchingWeightsSchema] = None
 
     @model_validator(mode="after")

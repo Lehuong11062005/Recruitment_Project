@@ -59,6 +59,9 @@ def _serialize_candidate_job(doc: dict) -> dict:
     doc.pop("job_embedding_vector", None)
     doc.pop("embedding_model", None)
     doc["matching_weights"] = resolve_matching_weights(doc.get("matching_weights")).model_dump()
+    doc["hiring_quantity"] = int(doc.get("hiring_quantity") or 1)
+    doc["hired_count"] = int(doc.get("hired_count") or 0)
+    doc["max_applications"] = doc.get("max_applications")
 
     for field in ("created_at", "updated_at", "deleted_at"):
         value = doc.get(field)
@@ -95,6 +98,9 @@ async def serialize_job(job: JobPosting) -> dict:
         "matching_weights": JobService.get_job_matching_weights(job),
         "views_count": job.views_count,
         "applications_count": job.applications_count,
+        "hiring_quantity": getattr(job, "hiring_quantity", 1) or 1,
+        "hired_count": getattr(job, "hired_count", 0) or 0,
+        "max_applications": getattr(job, "max_applications", None),
         "status": job.status,
         "created_at": (
             job.created_at.isoformat()
@@ -315,6 +321,8 @@ async def get_candidate_job_detail(job_id: str):
             detail="Không tìm thấy tin tuyển dụng đang mở.",
         )
 
+    await collection.update_one({"_id": object_id}, {"$inc": {"views_count": 1}})
+    rows[0]["views_count"] = int(rows[0].get("views_count") or 0) + 1
     return _serialize_candidate_job(rows[0])
 
 

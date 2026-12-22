@@ -25,6 +25,9 @@ class JobPosting(Document):
     embedding_model: Optional[str] = "paraphrase-multilingual-MiniLM-L12-v2"
     views_count: int = 0
     applications_count: int = 0
+    hiring_quantity: int = Field(default=1, ge=1)         # Số lượng cần tuyển (đủ sẽ tự đóng tin)
+    hired_count: int = Field(default=0, ge=0)             # Số ứng viên đã trúng tuyển (HIRED)
+    max_applications: Optional[int] = Field(default=None, ge=1)  # Giới hạn CV nộp vào (None = không giới hạn)
     status: str = "OPEN"                          # "OPEN", "CLOSED", "HIDDEN"
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
