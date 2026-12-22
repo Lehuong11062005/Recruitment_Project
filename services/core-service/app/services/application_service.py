@@ -482,6 +482,22 @@ async def apply_job(
         raise CVError(404, "Không tìm thấy tin tuyển dụng")
     if job.status != "OPEN":
         raise CVError(400, "Tin tuyển dụng đã đóng, không thể ứng tuyển")
+    company = await Company.get(job.company_id)
+    if (
+        company is None
+        or getattr(company, "deleted_at", None) is not None
+        or getattr(company, "verification_status", None) != "VERIFIED"
+    ):
+        raise CVError(400, "Doanh nghiệp đăng tin chưa được xác minh, không thể ứng tuyển")
+    hiring_qty = max(1, int(getattr(job, "hiring_quantity", 1) or 1))
+    hired_cnt = max(0, int(getattr(job, "hired_count", 0) or 0))
+    if hired_cnt >= hiring_qty:
+        await job.update({"$set": {"status": "CLOSED", "updated_at": datetime.utcnow()}})
+        raise CVError(400, f"Tin tuyển dụng đã tuyển đủ chỉ tiêu ({hiring_qty} vị trí) và đã tự động đóng")
+    max_apps = getattr(job, "max_applications", None)
+    if max_apps is not None and (job.applications_count or 0) >= max_apps:
+        await job.update({"$set": {"status": "CLOSED", "updated_at": datetime.utcnow()}})
+        raise CVError(400, f"Tin tuyển dụng đã nhận đủ số lượng hồ sơ tối đa ({max_apps} CV) và đã tự động đóng")
     if await Application.find_one(Application.job_id == job_id, Application.candidate_id == user.id):
         raise CVError(409, "Bạn đã ứng tuyển vị trí này rồi")
 
@@ -569,7 +585,11 @@ async def apply_job(
         path.unlink(missing_ok=True)    # lỗi DB thì không để lại file mồ côi
         raise
 
-    await job.update({"$inc": {"applications_count": 1}})
+    new_app_count = (job.applications_count or 0) + 1
+    job_update: Dict[str, Any] = {"$inc": {"applications_count": 1}}
+    if max_apps is not None and new_app_count >= max_apps:
+        job_update["$set"] = {"status": "CLOSED", "updated_at": datetime.utcnow()}
+    await job.update(job_update)
     return _to_response(app, ai_status, id_to_skill)
 
 
@@ -752,6 +772,31 @@ async def update_application_status(
 
     new_status = payload.pipeline_status
     status_changed = new_status != app.pipeline_status
+    if status_changed:
+        if app.pipeline_status == "HIRED":
+            raise CVError(
+                422,
+                "Hồ sơ đã trúng tuyển (HIRED), không thể chuyển ngược về trạng thái khác.",
+            )
+        if app.pipeline_status == "INTERVIEW" and new_status == "APPLIED":
+            raise CVError(
+                422,
+                "Hồ sơ đã ở vòng phỏng vấn (INTERVIEW), không thể chuyển lùi về Đã nộp (APPLIED).",
+            )
+
+    current_hired = None
+    hiring_qty = max(1, int(getattr(job, "hiring_quantity", 1) or 1))
+    if new_status == "HIRED" and status_changed:
+        current_hired = await Application.find(
+            Application.job_id == job.id,
+            Application.pipeline_status == "HIRED",
+        ).count()
+        if current_hired >= hiring_qty:
+            raise CVError(
+                409,
+                f"Tin tuyển dụng đã tuyển đủ chỉ tiêu ({current_hired}/{hiring_qty}). Hãy tăng số lượng cần tuyển nếu muốn nhận thêm ứng viên.",
+            )
+
     schedule = _build_interview_schedule(payload)
     schedule_changed = schedule is not None and schedule != app.interview_schedule
     if new_status == "INTERVIEW" and status_changed and schedule is None and not app.interview_schedule:
@@ -767,6 +812,13 @@ async def update_application_status(
         app.status_history.append(StatusHistory(status=new_status, changed_by=user.id, time=now))
     app.updated_at = now
     await app.save()
+
+    if new_status == "HIRED" and status_changed and current_hired is not None:
+        new_hired = current_hired + 1
+        job_set: Dict[str, Any] = {"hired_count": new_hired, "updated_at": now}
+        if new_hired >= hiring_qty:
+            job_set["status"] = "CLOSED"
+        await job.update({"$set": job_set})
 
     # Hàm thông báo của Cường không bao giờ raise; đổi trạng thái đã kèm lịch nên chỉ gửi 1 thông báo,
     # và không gửi thông báo/email trùng lặp khi không có thay đổi thực tế.

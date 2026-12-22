@@ -69,6 +69,8 @@ const emptyForm = {
   salary_min: '',
   salary_max: '',
   currency: 'VND',
+  hiring_quantity: '1',
+  max_applications: '',
   ...DEFAULT_WEIGHTS_PCT,
 };
 
@@ -273,6 +275,8 @@ export default function ManageJobs() {
       salary_min: job.salary?.min == null ? '' : String(job.salary.min),
       salary_max: job.salary?.max == null ? '' : String(job.salary.max),
       currency: job.salary?.currency || 'VND',
+      hiring_quantity: String(job.hiring_quantity ?? 1),
+      max_applications: job.max_applications == null ? '' : String(job.max_applications),
       ...weightsToFormPct(job.matching_weights),
     });
     weightOrderRef.current = INITIAL_WEIGHT_ORDER;
@@ -367,6 +371,10 @@ export default function ManageJobs() {
           currency: form.currency,
         }
       : null;
+    const hiringQty = Math.max(1, Number(form.hiring_quantity) || 1);
+    const maxApps = String(form.max_applications ?? '').trim() === ''
+      ? null
+      : Math.max(1, Number(form.max_applications) || 1);
     const payload = {
       title: form.title.trim(),
       description: form.description.trim(),
@@ -374,6 +382,8 @@ export default function ManageJobs() {
       level: form.level,
       experience_required: Number(form.experience_required) || 0,
       salary,
+      hiring_quantity: hiringQty,
+      max_applications: maxApps,
       required_skills: selectedSkills,
       matching_weights: weightsValidation.payload,
     };
@@ -474,7 +484,15 @@ export default function ManageJobs() {
                   </td>
                   <td><span className="status-badge">{job.level || 'MID'}</span></td>
                   <td>{Number(job.views_count || 0).toLocaleString('vi-VN')}</td>
-                  <td>{Number(job.applications_count || 0).toLocaleString('vi-VN')}</td>
+                  <td>
+                    <strong>
+                      {Number(job.applications_count || 0).toLocaleString('vi-VN')}
+                      {job.max_applications ? ` / ${Number(job.max_applications).toLocaleString('vi-VN')}` : ''}
+                    </strong>
+                    <div className="muted small" style={{ fontSize: '11px' }}>
+                      Tuyển: {Number(job.hired_count || 0)}/{Number(job.hiring_quantity || 1)}
+                    </div>
+                  </td>
                   <td><select aria-label={`Trạng thái tin ${job.title}`} className="input job-status-select" value={job.status} disabled={updatingId === getJobId(job)} onChange={(event) => handleStatusChange(job, event.target.value)}><option value="OPEN">OPEN</option><option value="CLOSED">CLOSED</option><option value="HIDDEN">HIDDEN</option></select></td>
                   <td>{job.created_at ? new Date(job.created_at).toLocaleDateString('vi-VN') : '—'}</td>
                   <td><button className="btn btn-secondary" type="button" onClick={() => openEditForm(job)}>Chỉnh sửa</button> <Link className="btn btn-secondary" to={`/recruiter/jobs/${getJobId(job)}/applications`}>Xem ứng viên</Link></td>
@@ -524,6 +542,16 @@ export default function ManageJobs() {
                     <label className="form-field"><span>Tiền tệ</span><select className="input" name="currency" value={form.currency} onChange={handleChange}><option value="VND">VND</option><option value="USD">USD</option></select></label>
                     <label className="form-field"><span>Lương tối thiểu</span><input className="input" name="salary_min" type="number" min="0" value={form.salary_min} onChange={handleChange} /></label>
                     <label className="form-field"><span>Lương tối đa</span><input className="input" name="salary_max" type="number" min="0" value={form.salary_max} onChange={handleChange} /></label>
+                    <label className="form-field">
+                      <span>Số lượng cần tuyển <b className="form-required">*</b></span>
+                      <input className="input" name="hiring_quantity" type="number" min="1" value={form.hiring_quantity} onChange={handleChange} required />
+                      <small className="muted">Tự động đóng tin khi tuyển đủ.</small>
+                    </label>
+                    <label className="form-field">
+                      <span>Giới hạn số CV nộp vào</span>
+                      <input className="input" name="max_applications" type="number" min="1" placeholder="Không giới hạn" value={form.max_applications} onChange={handleChange} />
+                      <small className="muted">Tự khóa nhận hồ sơ khi đạt mức này.</small>
+                    </label>
                   </div>
                 </div>
               </div>

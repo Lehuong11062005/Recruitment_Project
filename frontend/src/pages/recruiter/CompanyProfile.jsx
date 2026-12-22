@@ -284,8 +284,8 @@ export default function CompanyProfile() {
               </div>
               <div className="policy-list">
                 <div><i>1</i><span><strong>Tạo JD bất cứ lúc nào</strong>Nhà tuyển dụng có thể soạn và lưu tin trong khi hồ sơ đang chờ duyệt.</span></div>
-                <div><i>2</i><span><strong>Tin tạm ẩn khi PENDING</strong>JD được chuyển sang HIDDEN để ứng viên chưa thể tìm thấy hoặc ứng tuyển.</span></div>
-                <div><i>3</i><span><strong>Công khai sau khi VERIFIED</strong>Nhà tuyển dụng có thể mở lại các tin sau khi doanh nghiệp được xác minh.</span></div>
+                <div><i>2</i><span><strong>Tạm ẩn với ứng viên khi PENDING</strong>Tin tuyển dụng của doanh nghiệp chưa xác minh sẽ tự động ẩn khỏi danh sách tìm kiếm và chặn ứng tuyển.</span></div>
+                <div><i>3</i><span><strong>Tự động công khai sau khi VERIFIED</strong>Ngay khi quản trị viên duyệt doanh nghiệp, các tin ở trạng thái OPEN tự động hiển thị công khai.</span></div>
               </div>
             </section>
           </div>

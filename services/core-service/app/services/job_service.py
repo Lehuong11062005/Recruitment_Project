@@ -200,7 +200,22 @@ class JobService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Bạn không có quyền thay đổi trạng thái tin tuyển dụng này"
             )
-        
+
+        if status_in.status == "OPEN":
+            hiring_qty = max(1, int(getattr(job, "hiring_quantity", 1) or 1))
+            hired_cnt = max(0, int(getattr(job, "hired_count", 0) or 0))
+            if hired_cnt >= hiring_qty:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Tin tuyển dụng đã tuyển đủ chỉ tiêu ({hired_cnt}/{hiring_qty}). Hãy tăng số lượng cần tuyển trước khi mở lại tin.",
+                )
+            max_apps = getattr(job, "max_applications", None)
+            if max_apps is not None and (job.applications_count or 0) >= max_apps:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Tin tuyển dụng đã nhận đủ giới hạn hồ sơ ({job.applications_count}/{max_apps} CV). Hãy tăng giới hạn CV trước khi mở lại tin.",
+                )
+
         result = await JobPosting.find_one({"_id": job.id, "deleted_at": None}).update(
             {"$set": {"status": status_in.status, "updated_at": datetime.now(timezone.utc)}}
         )
