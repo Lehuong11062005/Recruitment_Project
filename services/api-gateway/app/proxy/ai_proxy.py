@@ -18,9 +18,12 @@ async def proxy_ai(path: str, request: Request):
     # 1. BẮT BUỘC: await để lấy dữ liệu bytes thật
     body = await request.body()
 
-    # 2. Loại bỏ header host để tránh lệch cổng khi forward
+    # 2. Loại bỏ header host và accept-encoding của trình duyệt để tránh lệch cổng
+    # và tránh proxy cloud nén br/zstd mà httpx không giải nén được
     headers = dict(request.headers)
     headers.pop("host", None)
+    headers.pop("accept-encoding", None)
+    headers["accept-encoding"] = "identity"
 
     # 3. Chuyển tiếp toàn bộ method, query params và body
     try:
