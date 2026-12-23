@@ -8,7 +8,7 @@ import { storage } from '../utils/storage';
  */
 const api = axios.create({
   baseURL: API_URL,
-  timeout: 15000,
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -41,7 +41,10 @@ api.interceptors.response.use(
     }
 
     let message = 'Đã xảy ra lỗi kết nối máy chủ.';
-    if (typeof detail === 'string') {
+    const isTimeout = error.code === 'ECONNABORTED' || /timeout/i.test(error.message || '');
+    if (isTimeout) {
+      message = 'Hệ thống đang khởi động, vui lòng thử lại sau vài giây...';
+    } else if (typeof detail === 'string') {
       message = detail;
     } else if (Array.isArray(detail) && detail.length > 0) {
       message = detail.map((d) => d.msg).join(', ');

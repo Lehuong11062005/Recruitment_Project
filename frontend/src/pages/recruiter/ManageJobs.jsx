@@ -361,6 +361,19 @@ export default function ManageJobs() {
       setError(weightsValidation.message);
       return;
     }
+    const formEl = event.currentTarget;
+    const rawTitle = form.title || formEl?.elements?.title?.value || '';
+    const rawDescription = form.description || formEl?.elements?.description?.value || '';
+    const title = String(rawTitle).trim();
+    const description = String(rawDescription).trim();
+    if (!title) {
+      setError('Vui lòng nhập tiêu đề công việc.');
+      return;
+    }
+    if (!description) {
+      setError('Vui lòng nhập nội dung chi tiết (JD).');
+      return;
+    }
     setSaving(true);
     setError('');
     setNotice('');
@@ -376,8 +389,8 @@ export default function ManageJobs() {
       ? null
       : Math.max(1, Number(form.max_applications) || 1);
     const payload = {
-      title: form.title.trim(),
-      description: form.description.trim(),
+      title,
+      description,
       location: form.location.trim() || null,
       level: form.level,
       experience_required: Number(form.experience_required) || 0,
@@ -520,8 +533,8 @@ export default function ManageJobs() {
             <form onSubmit={handleSubmit}>
               <div className="job-form-grid recruiter-job-form-grid">
                 <div className="content-stack compact">
-                  <label className="form-field"><span>Tiêu đề công việc <b className="form-required">*</b></span><input className="input" name="title" value={form.title} onChange={handleChange} required /></label>
-                  <label className="form-field"><span>Nội dung chi tiết (JD) <b className="form-required">*</b></span><textarea className="input textarea" name="description" rows={8} value={form.description} onChange={handleChange} required /></label>
+                  <label className="form-field"><span>Tiêu đề công việc <b className="form-required">*</b></span><input className="input" id="job-title" name="title" value={form.title} onChange={handleChange} onInput={handleChange} required /></label>
+                  <label className="form-field"><span>Nội dung chi tiết (JD) <b className="form-required">*</b></span><textarea className="input textarea" id="job-description" name="description" rows={8} value={form.description} onChange={handleChange} onInput={handleChange} required /></label>
                   <div className="form-field">
                     <span>Kỹ năng yêu cầu</span>
                     <SkillPicker
