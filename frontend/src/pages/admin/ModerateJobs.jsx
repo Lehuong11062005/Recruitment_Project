@@ -62,7 +62,21 @@ export default function ModerateJobs() {
               <button type="button" className="btn btn-secondary" onClick={openDetail}>
                 Xem chi tiết
               </button>
-              {item.status !== 'HIDDEN' && (
+              {item.status === 'HIDDEN' ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() =>
+                    runAction(
+                      () => adminService.moderateJob(item.id, 'OPEN'),
+                      `Hiện lại tin “${item.title}”?`
+                    )
+                  }
+                >
+                  Hiện tin
+                </button>
+              ) : (
                 <button
                   type="button"
                   className="btn btn-secondary"
